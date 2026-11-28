@@ -5,6 +5,7 @@ import {
   limiter,
   MAX_NAMESPACE_ENTRIES,
   MAX_RATE_LIMIT_ENTRIES,
+  MAX_NAMESPACES,
   getRateLimitStoreSize,
   resetRateLimitStore,
 } from '../../lib/middleware/rateLimit';
@@ -246,6 +247,38 @@ describe('Rate Limiting Middleware', () => {
       sharedLimiter(mockReq as VercelRequest, resOtherPath.res as VercelResponse, nextOtherPath);
       expect(nextOtherPath).toHaveBeenCalledTimes(1);
       expect(resOtherPath.statusSpy).not.toHaveBeenCalled();
+    });
+
+    it('normalizes undefined req.url to "/" and strips trailing slashes when keyPrefix is omitted', () => {
+      const sharedLimiter = rateLimit({ windowMs: 60_000, maxRequests: 1 });
+      mockReq.headers = { 'x-forwarded-for': '203.0.113.21' };
+
+      // Undefined req.url normalizes to '/'
+      mockReq.url = undefined;
+      sharedLimiter(mockReq as VercelRequest, mockRes as VercelResponse, nextFn);
+      expect(nextFn).toHaveBeenCalledTimes(1);
+
+      // Explicit '/' hits the same '/' namespace and is blocked
+      const nextRoot = vi.fn();
+      const resRoot = createMockRes();
+      mockReq.url = '/';
+      sharedLimiter(mockReq as VercelRequest, resRoot.res as VercelResponse, nextRoot);
+      expect(nextRoot).not.toHaveBeenCalled();
+      expect(resRoot.statusSpy).toHaveBeenCalledWith(429);
+
+      // Trailing slashes on a subpath are stripped so '/api/items///' shares '/api/items'
+      const nextItems1 = vi.fn();
+      const resItems1 = createMockRes();
+      mockReq.url = '/api/items///';
+      sharedLimiter(mockReq as VercelRequest, resItems1.res as VercelResponse, nextItems1);
+      expect(nextItems1).toHaveBeenCalledTimes(1);
+
+      const nextItems2 = vi.fn();
+      const resItems2 = createMockRes();
+      mockReq.url = '/api/items?filter=active';
+      sharedLimiter(mockReq as VercelRequest, resItems2.res as VercelResponse, nextItems2);
+      expect(nextItems2).not.toHaveBeenCalled();
+      expect(resItems2.statusSpy).toHaveBeenCalledWith(429);
     });
   });
 
@@ -595,6 +628,112 @@ describe('Rate Limiting Middleware', () => {
       const blockedCount = results.filter((r) => !r.allowed && r.status === 429).length;
       expect(allowedCount).toBe(5);
       expect(blockedCount).toBe(7);
+    });
+  });
+
+  describe('MAX_NAMESPACES capacity & periodic cleanupTimer', () => {
+    it('evicts the oldest unblocked namespace when 32 unblocked namespaces exist and a 33rd is added', () => {
+      for (let i = 0; i < MAX_NAMESPACES; i++) {
+        const mw = rateLimit({
+          windowMs: 60_000,
+          maxRequests: 5,
+          keyPrefix: `unblocked-ns-${i}`,
+        });
+        const res = createMockRes();
+        const next = vi.fn();
+        mw(mockReq as VercelRequest, res.res as VercelResponse, next);
+        expect(next).toHaveBeenCalledOnce();
+        expect(getRateLimitStoreSize(`unblocked-ns-${i}`)).toBe(1);
+      }
+
+      // Adding a 33rd namespace evicts the oldest unblocked namespace (unblocked-ns-0)
+      const mw33 = rateLimit({
+        windowMs: 60_000,
+        maxRequests: 5,
+        keyPrefix: 'unblocked-ns-32',
+      });
+      const res33 = createMockRes();
+      const next33 = vi.fn();
+      mw33(mockReq as VercelRequest, res33.res as VercelResponse, next33);
+
+      expect(next33).toHaveBeenCalledOnce();
+      expect(res33.statusSpy).not.toHaveBeenCalled();
+      expect(getRateLimitStoreSize('unblocked-ns-0')).toBe(0);
+      expect(getRateLimitStoreSize('unblocked-ns-32')).toBe(1);
+      expect(getRateLimitStoreSize()).toBe(MAX_NAMESPACES);
+    });
+
+    it('sheds a 33rd namespace with 429 when all 32 namespaces have blockedCount > 0', () => {
+      for (let i = 0; i < MAX_NAMESPACES; i++) {
+        const mw = rateLimit({
+          windowMs: 60_000,
+          maxRequests: 1,
+          keyPrefix: `blocked-ns-${i}`,
+        });
+        // 1st request allowed, 2nd request exceeds maxRequests=1 -> blockedCount > 0
+        mw(mockReq as VercelRequest, createMockRes().res as VercelResponse, vi.fn());
+        const res2 = createMockRes();
+        mw(mockReq as VercelRequest, res2.res as VercelResponse, vi.fn());
+        expect(res2.statusSpy).toHaveBeenCalledWith(429);
+      }
+
+      const mw33 = rateLimit({
+        windowMs: 60_000,
+        maxRequests: 5,
+        keyPrefix: 'blocked-ns-32',
+      });
+      const res33 = createMockRes();
+      const next33 = vi.fn();
+      mw33(mockReq as VercelRequest, res33.res as VercelResponse, next33);
+
+      expect(next33).not.toHaveBeenCalled();
+      expect(res33.statusSpy).toHaveBeenCalledWith(429);
+      expect(res33.setHeaderSpy).toHaveBeenCalledWith('Retry-After', expect.any(Number));
+      expect(res33.setHeaderSpy).toHaveBeenCalledWith('X-RateLimit-Limit', '5');
+      expect(res33.setHeaderSpy).toHaveBeenCalledWith('X-RateLimit-Remaining', '0');
+      expect(res33.setHeaderSpy).toHaveBeenCalledWith('X-RateLimit-Reset', expect.any(String));
+      expect(res33.jsonSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          error: 'Too Many Requests',
+          retryAfter: expect.any(Number),
+        })
+      );
+      expect(getRateLimitStoreSize('blocked-ns-32')).toBe(0);
+    });
+
+    it('prunes expired entries and empty namespaces when cleanupTimer fires after 60_000ms', async () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date('2026-01-01T00:00:00.000Z'));
+      vi.resetModules();
+
+      const freshMod = await import('../../lib/middleware/rateLimit');
+      freshMod.resetRateLimitStore();
+
+      const shortMw = freshMod.rateLimit({
+        windowMs: 5_000,
+        maxRequests: 2,
+        keyPrefix: 'timer-cleanup-ns',
+      });
+      const longMw = freshMod.rateLimit({
+        windowMs: 120_000,
+        maxRequests: 2,
+        keyPrefix: 'timer-keep-ns',
+      });
+
+      shortMw(mockReq as VercelRequest, createMockRes().res as VercelResponse, vi.fn());
+      longMw(mockReq as VercelRequest, createMockRes().res as VercelResponse, vi.fn());
+
+      expect(freshMod.getRateLimitStoreSize('timer-cleanup-ns')).toBe(1);
+      expect(freshMod.getRateLimitStoreSize('timer-keep-ns')).toBe(1);
+
+      // Advance past 60_000ms so cleanupTimer triggers sweepAllExpiredEntries(Date.now())
+      vi.advanceTimersByTime(60_000);
+
+      expect(freshMod.getRateLimitStoreSize('timer-cleanup-ns')).toBe(0);
+      expect(freshMod.getRateLimitStoreSize('timer-keep-ns')).toBe(1);
+      expect(freshMod.getRateLimitStoreSize()).toBe(1);
+
+      freshMod.resetRateLimitStore();
     });
   });
 

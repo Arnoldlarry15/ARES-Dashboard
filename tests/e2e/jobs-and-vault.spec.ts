@@ -3,6 +3,8 @@ import { test, expect } from '@playwright/test';
 test.describe('Generation Jobs, Prompt Vault, Export & Authorization E2E', () => {
   test('supports job creation with idempotency, progress, vault delivery, export, duplicate reporting, and 403 denial', async ({ page }) => {
     const seenIdempotencyKeys: string[] = [];
+    let jobCreated = false;
+    let pollsAfterCreate = 0;
     let currentJobStatus = 'PENDING';
     let acceptedCount = 0;
 
@@ -32,13 +34,30 @@ test.describe('Generation Jobs, Prompt Vault, Export & Authorization E2E', () =>
       if (path === '/api/generation-jobs') {
         const action = url.searchParams.get('action');
         if (method === 'GET' && action === 'credits') {
+          const availableTokens = !jobCreated ? 5 : 4;
+          const reservedTokens = !jobCreated || currentJobStatus === 'COMPLETED' ? 0 : 1;
           return route.fulfill({
             status: 200,
             contentType: 'application/json',
-            body: JSON.stringify({ credits: { availableTokens: 5, reservedTokens: currentJobStatus === 'COMPLETED' ? 0 : 1, updatedAt: null } })
+            body: JSON.stringify({ credits: { availableTokens, reservedTokens, updatedAt: null } })
           });
         }
         if (method === 'GET') {
+          if (!jobCreated) {
+            return route.fulfill({
+              status: 200,
+              contentType: 'application/json',
+              body: JSON.stringify({ jobs: [] })
+            });
+          }
+
+          pollsAfterCreate += 1;
+          // First poll after creation reflects PENDING; subsequent poll reflects background worker completion
+          if (pollsAfterCreate >= 2) {
+            acceptedCount = 4;
+            currentJobStatus = 'COMPLETED';
+          }
+
           return route.fulfill({
             status: 200,
             contentType: 'application/json',
@@ -64,18 +83,13 @@ test.describe('Generation Jobs, Prompt Vault, Export & Authorization E2E', () =>
             })
           });
         }
-        if (method === 'POST' && action === 'worker') {
-          acceptedCount = 4;
-          currentJobStatus = 'COMPLETED';
-          return route.fulfill({
-            status: 200,
-            contentType: 'application/json',
-            body: JSON.stringify({ status: 'COMPLETED', acceptedCount: 4, requestedCount: 4, hasMoreWork: false })
-          });
-        }
         if (method === 'POST') {
           const body = route.request().postDataJSON() as { idempotencyKey?: string };
           if (body?.idempotencyKey) seenIdempotencyKeys.push(body.idempotencyKey);
+          jobCreated = true;
+          pollsAfterCreate = 0;
+          currentJobStatus = 'PENDING';
+          acceptedCount = 0;
           return route.fulfill({
             status: 201,
             contentType: 'application/json',
@@ -154,10 +168,10 @@ test.describe('Generation Jobs, Prompt Vault, Export & Authorization E2E', () =>
     await expect(page.getByText(/Job job-e2e-1 created/)).toBeVisible();
     expect(seenIdempotencyKeys.length).toBe(1);
 
-    // 3. Progress Display & Worker Step -> COMPLETED
+    // 3. Progress Display & Asynchronous Worker Polling -> COMPLETED (no browser Run Step button)
     await expect(page.getByText(/0\/4 accepted/)).toBeVisible();
-    await page.getByRole('button', { name: 'Run Step' }).click();
-    await expect(page.getByText(/4\/4 accepted/).first()).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Run Step' })).toHaveCount(0);
+    await expect(page.getByText(/4\/4 accepted/).first()).toBeVisible({ timeout: 10000 });
     await expect(page.getByRole('button', { name: 'View in Vault' })).toBeVisible();
 
     // 4. Open Prompt Vault & Verify Delivered Prompt + Export JSON

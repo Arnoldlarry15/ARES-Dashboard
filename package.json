@@ -97,7 +97,7 @@
     "postcss": "^8.4.49",
     "prisma": "^7.3.0",
     "supertest": "^7.3.2",
-    "tailwindcss": "^3.4.17",
+    "tailwindcss": "^4.3.5",
     "tsx": "^4.19.2",
     "typescript": "^5.7.2",
     "typescript-eslint": "^8.53.1",

@@ -6,7 +6,7 @@
 
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import crypto from 'crypto';
-import { decodeProtectedHeader } from 'jose';
+import { loadJose } from '../../services/auth/joseLoader';
 import {
   createCsrfToken,
   extractTokenFromHeader,
@@ -303,6 +303,7 @@ async function handleLogout(req: VercelRequest, res: VercelResponse) {
 
     let headerAlg: string | undefined;
     try {
+      const { decodeProtectedHeader } = await loadJose();
       headerAlg = decodeProtectedHeader(bearerToken).alg;
     } catch {
       return res.status(401).json({

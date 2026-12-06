@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
-import { createRemoteJWKSet, decodeProtectedHeader, jwtVerify } from 'jose';
+import type { createRemoteJWKSet as CreateRemoteJWKSetFn } from 'jose';
+import { loadJose } from './joseLoader';
 
 export interface TokenPayload {
   userId: string;
@@ -41,9 +42,9 @@ export interface OnboardingTokenPayload {
 }
 
 let cachedJwksDomain: string | null = null;
-let cachedJwks: ReturnType<typeof createRemoteJWKSet> | null = null;
+let cachedJwks: ReturnType<typeof CreateRemoteJWKSetFn> | null = null;
 
-function getJwksClient(domain: string) {
+function getJwksClient(domain: string, createRemoteJWKSet: typeof CreateRemoteJWKSetFn) {
   if (cachedJwks && cachedJwksDomain === domain) {
     return cachedJwks;
   }
@@ -309,13 +310,14 @@ export async function verifyAuth0AccessToken(token: string): Promise<VerifiedAut
   }
 
   try {
+    const { createRemoteJWKSet, decodeProtectedHeader, jwtVerify } = await loadJose();
     const header = decodeProtectedHeader(token);
     if (header.alg !== 'RS256') {
       return null;
     }
 
     const issuer = `https://${domain}/`;
-    const jwks = getJwksClient(domain);
+    const jwks = getJwksClient(domain, createRemoteJWKSet);
     const { payload } = await jwtVerify(token, jwks, {
       algorithms: ['RS256'],
       issuer,

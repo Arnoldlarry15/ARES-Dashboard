@@ -15,6 +15,6 @@ export default tseslint.config(
     },
   },
   {
-    ignores: ['dist', 'node_modules', 'scripts/**/*.mjs'],
+    ignores: ['dist', 'node_modules', 'scripts/**/*.mjs', 'services/auth/joseLoader.js'],
   }
 );

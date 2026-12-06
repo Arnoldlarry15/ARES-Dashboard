@@ -2,7 +2,7 @@
 // Enforces server-side RBAC for enterprise security
 
 import type { VercelRequest, VercelResponse } from '@vercel/node';
-import { decodeProtectedHeader } from 'jose';
+import { loadJose } from '../../services/auth/joseLoader';
 import {
   verifyAccessToken,
   verifyAuth0AccessToken,
@@ -71,6 +71,7 @@ export async function requireAuth(req: AuthenticatedRequest, res: VercelResponse
 
   let headerAlg: string | undefined;
   try {
+    const { decodeProtectedHeader } = await loadJose();
     headerAlg = decodeProtectedHeader(token).alg;
   } catch {
     return res.status(401).json({

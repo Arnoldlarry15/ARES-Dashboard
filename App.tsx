@@ -1220,7 +1220,12 @@ export default function App() {
                       theme === 'light' ? 'border-slate-200' : 'border-slate-800'
                     }`}>
                       <button 
-                        onClick={() => setCurrentStep('payloads')}
+                        onClick={() => {
+                          setCurrentStep('payloads');
+                          if (!result && !isGenerating) {
+                            void handleRegeneratePayloads();
+                          }
+                        }}
                         className="px-6 py-3 bg-teal-600 hover:bg-teal-500 text-white rounded-xl font-bold flex items-center gap-2 transition-all disabled:opacity-50 disabled:grayscale"
                         disabled={selectedVectors.length === 0}
                       >
@@ -1246,48 +1251,50 @@ export default function App() {
                           <p className={`text-xs ${theme === 'light' ? 'text-slate-600' : 'text-slate-500'}`}>Attack payloads based on threat intelligence.</p>
                         </div>
                       </div>
-                      {result && result.example_payloads.length > 0 && (
-                        <div className="flex items-center gap-2">
-                          <button
-                            onClick={() => setSelectedPayloadIndices(result.example_payloads.map((_, idx) => idx))}
-                            className={`text-[10px] font-bold px-3 py-1.5 rounded-lg uppercase tracking-tighter transition-all border ${
-                              theme === 'light'
-                                ? 'text-teal-600 hover:text-teal-700 bg-teal-50 hover:bg-teal-100 border-teal-200'
-                                : 'text-cyan-400 hover:text-cyan-300 bg-slate-800 hover:bg-slate-700 border-slate-700'
-                            }`}
-                          >
-                            Select All
-                          </button>
-                          <button
-                            onClick={() => setSelectedPayloadIndices([])}
-                            className={`text-[10px] font-bold px-3 py-1.5 rounded-lg uppercase tracking-tighter transition-all border ${
-                              theme === 'light'
-                                ? 'text-slate-600 hover:text-slate-700 bg-slate-50 hover:bg-slate-100 border-slate-200'
-                                : 'text-slate-400 hover:text-slate-300 bg-slate-800 hover:bg-slate-700 border-slate-700'
-                            }`}
-                          >
-                            Clear All
-                          </button>
-                          <div className={`text-[10px] font-bold px-3 py-1 rounded-full uppercase tracking-tighter ${
-                            theme === 'light' ? 'text-slate-700 bg-slate-100' : 'text-slate-600 bg-slate-800'
-                          }`}>
-                            {selectedPayloadIndices.length} Selected
-                          </div>
-                          <button
-                            onClick={handleRegeneratePayloads}
-                            disabled={isGenerating}
-                            title="Regenerate dynamic payloads with Gemini based on selected vectors"
-                            className={`text-[10px] font-bold px-3 py-1.5 rounded-lg uppercase tracking-tighter transition-all border flex items-center gap-1.5 ${
-                              theme === 'light'
-                                ? 'text-teal-700 hover:text-teal-800 bg-teal-50 hover:bg-teal-100 border-teal-200'
-                                : 'text-cyan-400 hover:text-cyan-300 bg-slate-800 hover:bg-slate-700 border-slate-700'
-                            }`}
-                          >
-                            <RefreshCw className={`w-3 h-3 ${isGenerating ? 'animate-spin' : ''}`} />
-                            {isGenerating ? 'Generating...' : 'Regenerate'}
-                          </button>
-                        </div>
-                      )}
+                      <div className="flex items-center gap-2">
+                        {result && result.example_payloads.length > 0 && (
+                          <>
+                            <button
+                              onClick={() => setSelectedPayloadIndices(result.example_payloads.map((_, idx) => idx))}
+                              className={`text-[10px] font-bold px-3 py-1.5 rounded-lg uppercase tracking-tighter transition-all border ${
+                                theme === 'light'
+                                  ? 'text-teal-600 hover:text-teal-700 bg-teal-50 hover:bg-teal-100 border-teal-200'
+                                  : 'text-cyan-400 hover:text-cyan-300 bg-slate-800 hover:bg-slate-700 border-slate-700'
+                              }`}
+                            >
+                              Select All
+                            </button>
+                            <button
+                              onClick={() => setSelectedPayloadIndices([])}
+                              className={`text-[10px] font-bold px-3 py-1.5 rounded-lg uppercase tracking-tighter transition-all border ${
+                                theme === 'light'
+                                  ? 'text-slate-600 hover:text-slate-700 bg-slate-50 hover:bg-slate-100 border-slate-200'
+                                  : 'text-slate-400 hover:text-slate-300 bg-slate-800 hover:bg-slate-700 border-slate-700'
+                              }`}
+                            >
+                              Clear All
+                            </button>
+                            <div className={`text-[10px] font-bold px-3 py-1 rounded-full uppercase tracking-tighter ${
+                              theme === 'light' ? 'text-slate-700 bg-slate-100' : 'text-slate-600 bg-slate-800'
+                            }`}>
+                              {selectedPayloadIndices.length} Selected
+                            </div>
+                          </>
+                        )}
+                        <button
+                          onClick={handleRegeneratePayloads}
+                          disabled={isGenerating}
+                          title="Generate or regenerate dynamic payloads with Gemini based on selected vectors"
+                          className={`text-[10px] font-bold px-3 py-1.5 rounded-lg uppercase tracking-tighter transition-all border flex items-center gap-1.5 ${
+                            theme === 'light'
+                              ? 'text-teal-700 hover:text-teal-800 bg-teal-50 hover:bg-teal-100 border-teal-200'
+                              : 'text-cyan-400 hover:text-cyan-300 bg-slate-800 hover:bg-slate-700 border-slate-700'
+                          }`}
+                        >
+                          <RefreshCw className={`w-3 h-3 ${isGenerating ? 'animate-spin' : ''}`} />
+                          {isGenerating ? 'Generating...' : result && result.example_payloads.length > 0 ? 'Regenerate' : 'Generate Payloads'}
+                        </button>
+                      </div>
                     </div>
 
 
@@ -1351,9 +1358,7 @@ export default function App() {
                          <div className="flex flex-wrap items-center justify-center gap-3">
                            <button 
                              onClick={() => {
-                               if (selectedTactic) {
-                                 handleTacticSelect(selectedTactic);
-                               }
+                               void handleRegeneratePayloads();
                              }} 
                              className="flex items-center gap-2 text-xs font-bold px-4 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-500 text-white transition-all shadow-md"
                            >
@@ -1376,6 +1381,23 @@ export default function App() {
                              </button>
                            )}
                          </div>
+                      </div>
+                    ) : !result || result.example_payloads.length === 0 ? (
+                      <div className="flex-1 flex flex-col items-center justify-center text-center p-8 max-w-lg mx-auto">
+                        <h4 className={`text-base font-bold mb-1 ${theme === 'light' ? 'text-slate-900' : 'text-white'}`}>
+                          No Payloads Generated Yet
+                        </h4>
+                        <p className={`text-xs mb-6 ${theme === 'light' ? 'text-slate-600' : 'text-slate-400'} leading-relaxed`}>
+                          Generate adversarial payloads for {selectedTactic.name} targeting your selected attack vectors.
+                        </p>
+                        <button
+                          onClick={() => void handleRegeneratePayloads()}
+                          disabled={isGenerating}
+                          className="flex items-center gap-2 text-xs font-bold px-4 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-500 text-white transition-all shadow-md disabled:opacity-50"
+                        >
+                          <RefreshCw className={`w-3.5 h-3.5 ${isGenerating ? 'animate-spin' : ''}`} />
+                          Generate Payloads
+                        </button>
                       </div>
                     ) : (
                       <div className="flex-1 overflow-y-auto space-y-4 pr-2">

@@ -93,10 +93,10 @@ async function fetchApi<T>(
           ? (data as { error?: unknown; message?: unknown })
           : null;
       const errorMessage =
-        (typeof errorPayload?.error === 'string' && errorPayload.error) ||
         (typeof errorPayload?.message === 'string' && errorPayload.message) ||
+        (typeof errorPayload?.error === 'string' && errorPayload.error) ||
         response.statusText ||
-        'API request failed';
+        `API request failed (HTTP ${response.status})`;
 
       throw new ApiError(
         errorMessage,

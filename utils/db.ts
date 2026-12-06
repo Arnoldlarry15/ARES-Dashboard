@@ -18,10 +18,14 @@ function getPool(): Pool {
     throw new Error('DATABASE_URL environment variable is required to initialize PrismaClient');
   }
 
-  const pool = new Pool({ connectionString });
-  if (process.env.NODE_ENV !== 'production') {
-    globalForPrisma.pgPool = pool;
-  }
+  const maxConnections = Number(process.env.PG_POOL_MAX || 5);
+  const pool = new Pool({
+    connectionString,
+    max: Number.isFinite(maxConnections) && maxConnections > 0 ? maxConnections : 5,
+    idleTimeoutMillis: 30_000,
+    connectionTimeoutMillis: 10_000,
+  });
+  globalForPrisma.pgPool = pool;
   return pool;
 }
 
@@ -37,9 +41,7 @@ export function getPrismaClient(): PrismaClient {
     log: process.env.NODE_ENV === 'development' ? ['query', 'error', 'warn'] : ['error'],
   });
 
-  if (process.env.NODE_ENV !== 'production') {
-    globalForPrisma.prisma = client;
-  }
+  globalForPrisma.prisma = client;
   return client;
 }
 

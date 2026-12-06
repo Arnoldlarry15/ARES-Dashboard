@@ -63,7 +63,7 @@
     "@google/genai": "^1.34.0",
     "@prisma/adapter-pg": "^7.10.1",
     "@prisma/client": "^7.10.1",
-    "@sentry/node": "^10.37.0",
+    "@sentry/node": "^11.23.0",
     "@vercel/node": "^32.0.0",
     "clsx": "^2.1.1",
     "dotenv": "^17.2.3",

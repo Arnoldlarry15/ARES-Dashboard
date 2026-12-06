@@ -90,7 +90,7 @@
     "@vitest/coverage-v8": "^4.1.12",
     "autoprefixer": "^10.4.20",
     "eslint": "^9.17.0",
-    "eslint-config-prettier": "^10.1.8",
+    "eslint-config-prettier": "^10.1.9",
     "jsdom": "^31.0.1",
     "msw": "^2.15.0",
     "postcss": "^8.4.49",

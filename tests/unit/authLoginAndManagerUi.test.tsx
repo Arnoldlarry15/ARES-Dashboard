@@ -732,6 +732,18 @@ describe('useAuthManager Hook', () => {
 
       expect(result.current.authError).toBe(AUTH_ERROR_MESSAGES.USER_DEACTIVATED);
 
+      // 2b. Server HTTP 500 surfaces authError and does NOT fall back to local session
+      vi.mocked(globalThis.fetch).mockResolvedValueOnce(
+        createJsonResponse({ message: 'Server error' }, 500)
+      );
+
+      await act(async () => {
+        await result.current.loginLocal(UserRole.ANALYST);
+      });
+
+      expect(mockAuthServiceInitLocalSession).not.toHaveBeenCalled();
+      expect(result.current.authError).toBe('Server error');
+
       // 3. Network error falls back to AuthService.initLocalSession
       vi.mocked(globalThis.fetch).mockRejectedValueOnce(new Error('ECONNREFUSED'));
 

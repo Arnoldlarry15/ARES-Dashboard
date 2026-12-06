@@ -454,6 +454,36 @@ describe('ApiClient', () => {
       await expect(UserAPI.findById('123')).rejects.toThrow('API request failed');
     });
 
+    it('should prefer actionable server message over generic error label and include HTTP status on non-JSON errors', async () => {
+      (global.fetch as any).mockResolvedValueOnce({
+        ok: false,
+        status: 403,
+        statusText: '',
+        json: async () => ({ error: 'Forbidden', message: 'Organization context required' }),
+      });
+
+      await expect(UserAPI.findById('123')).rejects.toMatchObject({
+        name: 'ApiError',
+        status: 403,
+        message: 'Organization context required',
+      });
+
+      (global.fetch as any).mockResolvedValueOnce({
+        ok: false,
+        status: 502,
+        statusText: '',
+        json: async () => {
+          throw new SyntaxError('Unexpected token');
+        },
+      });
+
+      await expect(UserAPI.findById('123')).rejects.toMatchObject({
+        name: 'ApiError',
+        status: 502,
+        message: 'API request failed (HTTP 502)',
+      });
+    });
+
     it('should throw ApiError on network error', async () => {
       (global.fetch as any).mockRejectedValueOnce(new Error('Network error'));
 

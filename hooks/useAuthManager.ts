@@ -425,7 +425,7 @@ export function useAuthManager(): UseAuthResult {
           setAuthError(null);
           return;
         }
-        if (res.status === 403 || res.status === 401 || res.status === 503) {
+        if (!res.ok && res.status !== 404) {
           let errData: { code?: string; message?: string; error?: string } | null = null;
           try {
             errData = (await res.json()) as { code?: string; message?: string; error?: string };

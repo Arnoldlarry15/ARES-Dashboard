@@ -1,0 +1,13 @@
+---
+description: LA Builds governance and AI alignment pointer (canonical policy reference)
+alwaysApply: true
+---
+
+# LA Builds Governance
+
+Follow local `AGENTS.md` and the canonical LA Builds standards at:
+`https://github.com/Arnoldlarry15/.github/blob/v1.0.0/AGENTS.md` (Policy Version `1.0.0`).
+
+- Respect stricter local security, legal, privacy, and operational rules.
+- Never expose secrets, disable security controls, suppress failing tests, or fabricate verification results.
+- Ask for explicit human approval before destructive, production, or cost-incurring actions.

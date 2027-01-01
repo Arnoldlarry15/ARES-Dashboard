@@ -1012,4 +1012,206 @@ describe('Onboarding & Auth Regressions (Unit)', () => {
       expect(setOnboardingRequired).toHaveBeenCalledWith(false);
     });
   });
+
+  describe('Identity Link Required collision handling', () => {
+    it('returns 200 provisioned when GET /api/onboarding matches existing auth0Sub', async () => {
+      vi.spyOn(jwtModule, 'verifyAuth0AccessToken').mockResolvedValueOnce({
+        sub: 'auth0|existing-owner',
+        email: 'owner@example.com',
+        emailVerified: true,
+        name: 'Owner',
+      });
+      vi.spyOn(UserRepository, 'findByAuth0Sub').mockResolvedValueOnce({
+        id: 'usr_owner',
+        auth0Sub: 'auth0|existing-owner',
+        email: 'owner@example.com',
+        name: 'Owner',
+        role: 'admin',
+        orgId: 'org_owner_1',
+        disabledAt: null,
+      } as never);
+      const findByEmailSpy = vi.spyOn(UserRepository, 'findByEmail');
+
+      const req = {
+        method: 'GET',
+        url: '/api/onboarding',
+        headers: { authorization: `Bearer ${createFakeRs256Jwt({ sub: 'auth0|existing-owner' })}` },
+      } as unknown as VercelRequest;
+      const res = createMockRes();
+
+      await onboardingHandler(req, res as unknown as VercelResponse);
+
+      expect(res.status).toHaveBeenCalledWith(200);
+      expect(res.body).toEqual(
+        expect.objectContaining({
+          status: 'provisioned',
+          user: expect.objectContaining({
+            id: 'usr_owner',
+            role: 'admin',
+            organizationId: 'org_owner_1',
+          }),
+        })
+      );
+      expect(findByEmailSpy).not.toHaveBeenCalled();
+    });
+
+    it('returns 409 IDENTITY_LINK_REQUIRED on GET /api/onboarding when different verified sub matches existing active email (never overwrites auth0Sub)', async () => {
+      vi.spyOn(jwtModule, 'verifyAuth0AccessToken').mockResolvedValueOnce({
+        sub: 'google-oauth2|1234567890',
+        email: 'Owner@Example.com',
+        emailVerified: true,
+        name: 'Owner Google',
+      });
+      vi.spyOn(UserRepository, 'findByAuth0Sub').mockResolvedValueOnce(null);
+      vi.spyOn(UserRepository, 'findByEmail').mockResolvedValueOnce({
+        id: 'usr_owner',
+        auth0Sub: 'auth0|existing-owner',
+        email: 'owner@example.com',
+        name: 'Owner',
+        role: 'admin',
+        orgId: 'org_owner_1',
+        disabledAt: null,
+      } as never);
+
+      const req = {
+        method: 'GET',
+        url: '/api/onboarding',
+        headers: { authorization: `Bearer ${createFakeRs256Jwt({ sub: 'google-oauth2|1234567890' })}` },
+      } as unknown as VercelRequest;
+      const res = createMockRes();
+
+      await onboardingHandler(req, res as unknown as VercelResponse);
+
+      expect(res.status).toHaveBeenCalledWith(409);
+      expect(res.body).toEqual(
+        expect.objectContaining({
+          error: 'Conflict',
+          code: 'IDENTITY_LINK_REQUIRED',
+        })
+      );
+      // Must never leak existing account metadata or auth0Sub
+      expect(JSON.stringify(res.body)).not.toContain('auth0|existing-owner');
+      expect(JSON.stringify(res.body)).not.toContain('org_owner_1');
+      expect(mockPrismaUser.update).not.toHaveBeenCalled();
+    });
+
+    it('returns 200 onboarding_required when verified sub and email are both unknown', async () => {
+      vi.spyOn(jwtModule, 'verifyAuth0AccessToken').mockResolvedValueOnce({
+        sub: 'google-oauth2|brand-new',
+        email: 'new-person@example.com',
+        emailVerified: true,
+        name: 'New Person',
+      });
+      vi.spyOn(UserRepository, 'findByAuth0Sub').mockResolvedValueOnce(null);
+      vi.spyOn(UserRepository, 'findByEmail').mockResolvedValueOnce(null);
+
+      const req = {
+        method: 'GET',
+        url: '/api/onboarding',
+        headers: { authorization: `Bearer ${createFakeRs256Jwt({ sub: 'google-oauth2|brand-new' })}` },
+      } as unknown as VercelRequest;
+      const res = createMockRes();
+
+      await onboardingHandler(req, res as unknown as VercelResponse);
+
+      expect(res.status).toHaveBeenCalledWith(200);
+      expect(res.body).toEqual({
+        status: 'onboarding_required',
+        email: 'new-person@example.com',
+        name: 'New Person',
+      });
+    });
+
+    it('rejects unverified email Bearer token with 401 and never discloses existing account existence', async () => {
+      vi.spyOn(jwtModule, 'verifyAuth0AccessToken').mockResolvedValueOnce({
+        sub: 'google-oauth2|unverified',
+        email: 'owner@example.com',
+        emailVerified: false,
+      });
+      const findByEmailSpy = vi.spyOn(UserRepository, 'findByEmail');
+      const findBySubSpy = vi.spyOn(UserRepository, 'findByAuth0Sub');
+
+      const req = {
+        method: 'GET',
+        url: '/api/onboarding',
+        headers: { authorization: `Bearer ${createFakeRs256Jwt({ sub: 'google-oauth2|unverified' })}` },
+      } as unknown as VercelRequest;
+      const res = createMockRes();
+
+      await onboardingHandler(req, res as unknown as VercelResponse);
+
+      expect(res.status).toHaveBeenCalledWith(401);
+      expect(findBySubSpy).not.toHaveBeenCalled();
+      expect(findByEmailSpy).not.toHaveBeenCalled();
+    });
+
+    it('createOrganizationWithAdmin throws IDENTITY_LINK_REQUIRED on email collision and does not create org or modify existing user', async () => {
+      mockPrismaUser.findUnique
+        .mockResolvedValueOnce(null) // no match on auth0Sub
+        .mockResolvedValueOnce({
+          id: 'usr_owner',
+          auth0Sub: 'auth0|existing-owner',
+          email: 'owner@example.com',
+          role: 'admin',
+          orgId: 'org_owner_1',
+          disabledAt: null,
+        } as never); // match on email
+
+      await expect(
+        UserRepository.createOrganizationWithAdmin({
+          auth0Sub: 'google-oauth2|1234567890',
+          email: 'Owner@Example.com',
+          name: 'Owner Google',
+          organizationName: 'Duplicate Org Attempt',
+        })
+      ).rejects.toThrow(/IDENTITY_LINK_REQUIRED/);
+
+      expect(mockPrismaUser.create).not.toHaveBeenCalled();
+      expect(mockPrismaUser.update).not.toHaveBeenCalled();
+    });
+
+    it('POST /api/onboarding returns 409 IDENTITY_LINK_REQUIRED when createOrganizationWithAdmin detects email collision', async () => {
+      vi.spyOn(jwtModule, 'verifyAuth0AccessToken').mockResolvedValueOnce({
+        sub: 'google-oauth2|1234567890',
+        email: 'owner@example.com',
+        emailVerified: true,
+        name: 'Owner Google',
+      });
+      vi.spyOn(UserRepository, 'createOrganizationWithAdmin').mockRejectedValueOnce(
+        new Error('IDENTITY_LINK_REQUIRED: Existing account under another identity')
+      );
+
+      const req = {
+        method: 'POST',
+        url: '/api/onboarding',
+        headers: {
+          'content-type': 'application/json',
+          authorization: `Bearer ${createFakeRs256Jwt({ sub: 'google-oauth2|1234567890' })}`,
+        },
+        body: { action: 'create_organization', organizationName: 'Attempt Org' },
+      } as unknown as VercelRequest;
+      const res = createMockRes();
+
+      await onboardingHandler(req, res as unknown as VercelResponse);
+
+      expect(res.status).toHaveBeenCalledWith(409);
+      expect(res.body).toEqual(
+        expect.objectContaining({
+          error: 'Conflict',
+          code: 'IDENTITY_LINK_REQUIRED',
+          message: expect.stringContaining('different sign-in method'),
+        })
+      );
+    });
+
+    it('resolveOnboardingStatusResponse resolves 409 IDENTITY_LINK_REQUIRED to identity_link_required outcome', () => {
+      const res = resolveOnboardingStatusResponse(409, {
+        code: 'IDENTITY_LINK_REQUIRED',
+      });
+      expect(res).toEqual({
+        outcome: 'identity_link_required',
+        authError: AUTH_ERROR_MESSAGES.IDENTITY_LINK_REQUIRED,
+      });
+    });
+  });
 });

@@ -584,7 +584,7 @@ describe.skipIf(!isLocalDb)('Real PostgreSQL Onboarding & Invitations', () => {
       message: 'Account has been deactivated',
     });
 
-    // 2a. ALREADY_PROVISIONED matched by sub vs email produce the exact same uniform 409 message
+    // 2a. Existing sub returns 409 ALREADY_PROVISIONED; existing email under another sub returns 409 IDENTITY_LINK_REQUIRED
     const { res: dupSubRes, getBody: getDupSubBody } = createMockRes();
     await onboardingHandler(
       makeOnboardingReq(activeSub, `different-email-${runId}@example.test`, {
@@ -600,6 +600,13 @@ describe.skipIf(!isLocalDb)('Real PostgreSQL Onboarding & Invitations', () => {
       message: 'Account is already provisioned or cannot be onboarded',
     });
 
+    const expectedIdentityLinkBody = {
+      error: 'Conflict',
+      code: 'IDENTITY_LINK_REQUIRED',
+      message:
+        'An account with this email already exists under a different sign-in method. Please sign in with your original sign-in method or contact an administrator to link your accounts.',
+    };
+
     const { res: dupEmailRes, getBody: getDupEmailBody } = createMockRes();
     await onboardingHandler(
       makeOnboardingReq(`auth0|different-sub-${runId}`, activeEmail, {
@@ -609,9 +616,9 @@ describe.skipIf(!isLocalDb)('Real PostgreSQL Onboarding & Invitations', () => {
       dupEmailRes
     );
     expect(dupEmailRes.statusCode).toBe(409);
-    expect(getDupEmailBody()).toEqual(getDupSubBody());
+    expect(getDupEmailBody()).toEqual(expectedIdentityLinkBody);
 
-    // 2b. Same uniform 409 message for accept_invitation
+    // 2b. Same IDENTITY_LINK_REQUIRED 409 response for accept_invitation
     const { res: dupInvRes, getBody: getDupInvBody } = createMockRes();
     await onboardingHandler(
       makeOnboardingReq(`auth0|different-sub-2-${runId}`, activeEmail, {
@@ -621,7 +628,7 @@ describe.skipIf(!isLocalDb)('Real PostgreSQL Onboarding & Invitations', () => {
       dupInvRes
     );
     expect(dupInvRes.statusCode).toBe(409);
-    expect(getDupInvBody()).toEqual(getDupSubBody());
+    expect(getDupInvBody()).toEqual(expectedIdentityLinkBody);
 
     // 3. Deactivated inviter produces the exact same uniform 400 message as an invalid token
     const { token: invToken } = await UserRepository.createInvitation({

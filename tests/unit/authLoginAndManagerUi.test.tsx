@@ -214,10 +214,17 @@ describe('AuthLogin Component', () => {
       );
     });
 
-    it('displays server error banner when POST /api/onboarding returns an error response', async () => {
+    it('displays actionable data.message instead of generic data.error on 409 ALREADY_PROVISIONED', async () => {
       const onOnboardingComplete = vi.fn();
       vi.mocked(globalThis.fetch).mockResolvedValueOnce(
-        createJsonResponse({ error: 'Organization name already taken' }, 409)
+        createJsonResponse(
+          {
+            error: 'Conflict',
+            code: 'ALREADY_PROVISIONED',
+            message: 'Account is already provisioned or cannot be onboarded',
+          },
+          409
+        )
       );
 
       render(
@@ -234,9 +241,56 @@ describe('AuthLogin Component', () => {
       fireEvent.click(screen.getByRole('button', { name: /Create Organization & Continue/i }));
 
       await waitFor(() => {
-        expect(screen.getByRole('alert')).toHaveTextContent('Organization name already taken');
+        const alert = screen.getByRole('alert');
+        expect(alert).toHaveTextContent('Account is already provisioned or cannot be onboarded');
+        expect(alert).not.toHaveTextContent(/^Conflict$/);
       });
       expect(onOnboardingComplete).not.toHaveBeenCalled();
+    });
+
+    it('displays actionable identity-link guidance on 409 IDENTITY_LINK_REQUIRED', async () => {
+      vi.mocked(globalThis.fetch).mockResolvedValueOnce(
+        createJsonResponse(
+          {
+            error: 'Conflict',
+            code: 'IDENTITY_LINK_REQUIRED',
+            message:
+              'An account with this email already exists under a different sign-in method. Please sign in with your original sign-in method or contact an administrator to link your accounts.',
+          },
+          409
+        )
+      );
+
+      render(<AuthLogin onLogin={vi.fn()} onboardingRequired={true} />);
+
+      fireEvent.change(screen.getByLabelText('Organization Name'), {
+        target: { value: 'Any Org Name' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: /Create Organization & Continue/i }));
+
+      await waitFor(() => {
+        const alert = screen.getByRole('alert');
+        expect(alert).toHaveTextContent(/different sign-in method/i);
+        expect(alert).not.toHaveTextContent(/^Conflict$/);
+      });
+    });
+
+    it('renders sign-out button in authError banner when not in onboarding view', () => {
+      const onLogout = vi.fn().mockResolvedValue(undefined);
+      render(
+        <AuthLogin
+          onLogin={vi.fn()}
+          authError={AUTH_ERROR_MESSAGES.IDENTITY_LINK_REQUIRED}
+          onLogout={onLogout}
+        />
+      );
+
+      expect(screen.queryByText('Organization Onboarding')).not.toBeInTheDocument();
+      const signOutBtn = screen.getByRole('button', {
+        name: /Sign out and try a different sign-in method/i,
+      });
+      fireEvent.click(signOutBtn);
+      expect(onLogout).toHaveBeenCalledTimes(1);
     });
 
     it('displays network error banner when POST /api/onboarding rejects', async () => {
@@ -509,6 +563,19 @@ describe('useAuthManager Hook', () => {
         expect(result.current.onboardingRequired).toBe(true);
       });
       expect(result.current.authError).toBeNull();
+    });
+
+    it('sets IDENTITY_LINK_REQUIRED authError and keeps onboardingRequired=false when GET /api/onboarding returns 409 IDENTITY_LINK_REQUIRED', async () => {
+      vi.mocked(globalThis.fetch).mockResolvedValueOnce(
+        createJsonResponse({ error: 'Conflict', code: 'IDENTITY_LINK_REQUIRED' }, 409)
+      );
+
+      const { result } = renderHook(() => useAuthManager());
+
+      await waitFor(() => {
+        expect(result.current.authError).toBe(AUTH_ERROR_MESSAGES.IDENTITY_LINK_REQUIRED);
+      });
+      expect(result.current.onboardingRequired).toBe(false);
     });
 
     it('sets USER_DEACTIVATED authError when GET /api/onboarding returns 403 USER_DEACTIVATED', async () => {

@@ -122,11 +122,29 @@ export const AuthLogin: React.FC<AuthLoginProps> = ({
         body: JSON.stringify(body),
       });
 
-      const data = await response.json().catch(() => ({}));
+      const data = (await response.json().catch(() => ({}))) as {
+        error?: string;
+        code?: string;
+        message?: string;
+      };
       if (!response.ok) {
+        if (response.status === 409 && data.code === 'IDENTITY_LINK_REQUIRED') {
+          setOnboardingError(
+            data.message ||
+              'An account with this email already exists under a different sign-in method. Please sign in with your original sign-in method or contact an administrator to link your accounts.'
+          );
+          return;
+        }
+        if (response.status === 409 && data.code === 'ALREADY_PROVISIONED') {
+          setOnboardingError(
+            data.message ||
+              'This account is already provisioned. Please sign out and sign in again to access your existing organization.'
+          );
+          return;
+        }
         setOnboardingError(
-          (data as { error?: string; message?: string }).error ||
-            (data as { message?: string }).message ||
+          data.message ||
+            data.error ||
             'Unable to complete organization onboarding. Please verify your details and try again.'
         );
         return;
@@ -170,21 +188,34 @@ export const AuthLogin: React.FC<AuthLoginProps> = ({
           {authError && (
             <div
               role="alert"
-              className="mb-6 p-4 rounded-xl bg-red-500/15 border border-red-500/40 text-red-200 flex items-start gap-3"
+              className="mb-6 p-4 rounded-xl bg-red-500/15 border border-red-500/40 text-red-200 flex flex-col gap-3"
             >
-              <AlertTriangle className="w-5 h-5 text-red-400 shrink-0 mt-0.5" />
-              <div className="flex-1 text-xs leading-relaxed">
-                <div className="font-bold text-red-300 mb-1">Authentication Failed</div>
-                <p>{authError}</p>
+              <div className="flex items-start gap-3">
+                <AlertTriangle className="w-5 h-5 text-red-400 shrink-0 mt-0.5" />
+                <div className="flex-1 text-xs leading-relaxed">
+                  <div className="font-bold text-red-300 mb-1">Authentication Failed</div>
+                  <p>{authError}</p>
+                </div>
+                {onDismissError && (
+                  <button
+                    type="button"
+                    onClick={onDismissError}
+                    aria-label="Dismiss authentication error"
+                    className="text-red-300 hover:text-white transition-colors"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                )}
               </div>
-              {onDismissError && (
+              {onLogout && !onboardingRequired && (
                 <button
                   type="button"
-                  onClick={onDismissError}
-                  aria-label="Dismiss authentication error"
-                  className="text-red-300 hover:text-white transition-colors"
+                  onClick={() => {
+                    void onLogout();
+                  }}
+                  className="w-full py-2 px-3 rounded-lg bg-red-500/20 hover:bg-red-500/30 border border-red-500/30 text-xs font-medium text-red-100 transition-colors"
                 >
-                  <X className="w-4 h-4" />
+                  Sign out and try a different sign-in method
                 </button>
               )}
             </div>

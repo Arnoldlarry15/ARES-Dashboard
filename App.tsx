@@ -317,7 +317,7 @@ export default function App() {
 
   // Campaign Management Functions
   useEffect(() => {
-    if (authLoading || !isAuthenticated || onboardingRequired) {
+    if (authLoading || !isAuthenticated || onboardingRequired || authError) {
       return;
     }
     let cancelled = false;
@@ -342,7 +342,7 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [authLoading, isAuthenticated, onboardingRequired, setOnboardingRequired]);
+  }, [authLoading, isAuthenticated, onboardingRequired, authError, setOnboardingRequired]);
 
   // Handle local login (for development)
   const handleLocalLogin = (role?: UserRole) => {
@@ -455,7 +455,7 @@ export default function App() {
     );
   }
 
-  if (onboardingRequired || !isAuthenticated) {
+  if (onboardingRequired || authError || !isAuthenticated) {
     return (
       <AuthLogin
         onLogin={handleLocalLogin}

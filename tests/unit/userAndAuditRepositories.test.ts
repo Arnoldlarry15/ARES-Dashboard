@@ -471,7 +471,7 @@ describe('UserRepository', () => {
       ).rejects.toThrow('USER_DEACTIVATED');
     });
 
-    it('throws ALREADY_PROVISIONED on existing sub, existing email, or P2002', async () => {
+    it('throws ALREADY_PROVISIONED on existing sub or P2002, and IDENTITY_LINK_REQUIRED on existing email', async () => {
       mockPrismaUser.findUnique.mockResolvedValueOnce({ id: 'u1', disabledAt: null });
       await expect(
         UserRepository.createOrganizationWithAdmin({
@@ -490,7 +490,7 @@ describe('UserRepository', () => {
           email: 'a@b.com',
           organizationName: 'Acme',
         })
-      ).rejects.toThrow('ALREADY_PROVISIONED');
+      ).rejects.toThrow('IDENTITY_LINK_REQUIRED');
 
       mockPrismaUser.findUnique.mockResolvedValue(null);
       mockPrismaOrganization.create.mockRejectedValue({ code: 'P2002' });

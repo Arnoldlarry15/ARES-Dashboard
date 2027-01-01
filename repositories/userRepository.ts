@@ -245,7 +245,9 @@ export class UserRepository {
           if (existingByEmail.disabledAt !== null) {
             throw new Error('USER_DEACTIVATED: Account has been deactivated');
           }
-          throw new Error('ALREADY_PROVISIONED: Account is already provisioned or cannot be onboarded');
+          throw new Error(
+            'IDENTITY_LINK_REQUIRED: An account with this email already exists under a different sign-in method. Please sign in with your original sign-in method or contact an administrator to link your accounts.'
+          );
         }
 
         const orgId = `org_${crypto.randomBytes(16).toString('hex')}`;
@@ -383,7 +385,9 @@ export class UserRepository {
           if (existingByEmail.disabledAt !== null) {
             throw new Error('USER_DEACTIVATED: Account has been deactivated');
           }
-          throw new Error('ALREADY_PROVISIONED: Account is already provisioned or cannot be onboarded');
+          throw new Error(
+            'IDENTITY_LINK_REQUIRED: An account with this email already exists under a different sign-in method. Please sign in with your original sign-in method or contact an administrator to link your accounts.'
+          );
         }
 
         const claimed = await tx.organizationInvitation.updateMany({

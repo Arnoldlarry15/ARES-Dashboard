@@ -44,10 +44,13 @@ export const AUTH_ERROR_MESSAGES: Record<string, string> = {
     'Your account belongs to a legacy organization that requires migration. Please contact your administrator to migrate your organization before signing in.',
   USER_DEACTIVATED:
     'Your account has been deactivated. Please contact your administrator for assistance.',
+  IDENTITY_LINK_REQUIRED:
+    'An account with this email already exists under a different sign-in method. Please sign in with your original sign-in method or contact an administrator to link your accounts.',
 };
 
 export type OnboardingStatusResolution =
   | { outcome: 'provisioned'; user: User }
+  | { outcome: 'identity_link_required'; authError: string }
   | { outcome: 'legacy_org_migration_required'; authError: string }
   | { outcome: 'user_deactivated'; authError: string }
   | { outcome: 'onboarding_required' };
@@ -57,9 +60,20 @@ export function resolveOnboardingStatusResponse(
   data: {
     status?: string;
     code?: string;
+    message?: string;
     user?: { id: string; email: string; name?: string | null; role: UserRole; organizationId: string };
   } | null
 ): OnboardingStatusResolution {
+  if (
+    (statusCode === 409 || (statusCode >= 200 && statusCode < 300)) &&
+    (data?.code === 'IDENTITY_LINK_REQUIRED' || data?.status === 'identity_link_required')
+  ) {
+    return {
+      outcome: 'identity_link_required',
+      authError: AUTH_ERROR_MESSAGES.IDENTITY_LINK_REQUIRED,
+    };
+  }
+
   if (statusCode === 403 && data?.code === 'LEGACY_ORG_MIGRATION_REQUIRED') {
     return {
       outcome: 'legacy_org_migration_required',
@@ -342,6 +356,7 @@ export function useAuthManager(): UseAuthResult {
           return;
         }
         if (
+          resolution.outcome === 'identity_link_required' ||
           resolution.outcome === 'legacy_org_migration_required' ||
           resolution.outcome === 'user_deactivated'
         ) {

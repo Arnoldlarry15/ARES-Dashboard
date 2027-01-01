@@ -227,6 +227,25 @@ const handler = async (req: VercelRequest, res: VercelResponse) => {
         });
       }
 
+      if (identity.emailVerified === true && identity.email) {
+        const existingByEmail = await UserRepository.findByEmail(identity.email);
+        if (existingByEmail) {
+          if (existingByEmail.disabledAt) {
+            return res.status(403).json({
+              error: 'Forbidden',
+              code: 'USER_DEACTIVATED',
+              message: 'Account has been deactivated',
+            });
+          }
+          return res.status(409).json({
+            error: 'Conflict',
+            code: 'IDENTITY_LINK_REQUIRED',
+            message:
+              'An account with this email already exists under a different sign-in method. Please sign in with your original sign-in method or contact an administrator to link your accounts.',
+          });
+        }
+      }
+
       return res.status(200).json({
         status: 'onboarding_required',
         email: identity.email,
@@ -328,6 +347,14 @@ const handler = async (req: VercelRequest, res: VercelResponse) => {
               message: 'Account has been deactivated',
             });
           }
+          if (msg.startsWith('IDENTITY_LINK_REQUIRED')) {
+            return res.status(409).json({
+              error: 'Conflict',
+              code: 'IDENTITY_LINK_REQUIRED',
+              message:
+                'An account with this email already exists under a different sign-in method. Please sign in with your original sign-in method or contact an administrator to link your accounts.',
+            });
+          }
           if (msg.startsWith('ALREADY_PROVISIONED')) {
             return res.status(409).json({
               error: 'Conflict',
@@ -377,6 +404,14 @@ const handler = async (req: VercelRequest, res: VercelResponse) => {
               error: 'Forbidden',
               code: 'USER_DEACTIVATED',
               message: 'Account has been deactivated',
+            });
+          }
+          if (msg.startsWith('IDENTITY_LINK_REQUIRED')) {
+            return res.status(409).json({
+              error: 'Conflict',
+              code: 'IDENTITY_LINK_REQUIRED',
+              message:
+                'An account with this email already exists under a different sign-in method. Please sign in with your original sign-in method or contact an administrator to link your accounts.',
             });
           }
           if (msg.startsWith('ALREADY_PROVISIONED')) {
